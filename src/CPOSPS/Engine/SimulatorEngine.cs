@@ -13,7 +13,6 @@ namespace IIGCore.HardwareStation.PosTerminalWeb.Engine
 public sealed partial class SimulatorEngine
 {
     private readonly object _gate = new object();
-    private readonly string _storePath;
     private readonly string _documents;
     private readonly JsonSerializerSettings _json = new JsonSerializerSettings { Formatting = Formatting.Indented };
 
@@ -22,7 +21,6 @@ public sealed partial class SimulatorEngine
         var dataDir = Path.Combine(contentRoot, "App_Data");
         Directory.CreateDirectory(dataDir);
         Directory.CreateDirectory(documentsFolder);
-        _storePath = Path.Combine(dataDir, "store.json");
         _documents = documentsFolder;
         State = Load(seedDefaults);
         Opos = opos ?? (watchOpos ? new OposPipe(this, _documents) : new MemoryOposBus());
@@ -360,24 +358,17 @@ public sealed partial class SimulatorEngine
 
     private SimulatorState Load(bool seedDefaults)
     {
-        SimulatorState state;
-        if (File.Exists(_storePath))
+        // In-memory only: do not read store.json (avoids cross-process file locks under concurrent HWS calls).
+        var state = new SimulatorState();
+        if (seedDefaults)
         {
-            state = JsonConvert.DeserializeObject<SimulatorState>(File.ReadAllText(_storePath), _json) ?? new SimulatorState();
-        }
-        else
-        {
-            state = new SimulatorState();
-            if (seedDefaults)
-            {
-                state.Barcodes.Add(new BarcodeItem { Number = "012345678905", Type = "Item", Label = "Code128" });
-                state.Cards.Add(BuildCard("4111111111111111", "Visa", 12, DateTime.Now.Year + 2));
-                state.Cards.Add(BuildCard("6011000990139424", "Loyalty", 6, DateTime.Now.Year + 2));
-                state.Cards.Add(BuildCard("6011111111111117", "Loyalty", 9, DateTime.Now.Year + 1));
-                state.Cards.Add(BuildCard("6006491234567890", "Gift", 1, DateTime.Now.Year + 4));
-                state.Scales.Add(new ScaleItem { Name = "US scale", System = "English - US", Unit = "Pound - Lb" });
-                state.Scales.Add(new ScaleItem { Name = "EU scale", System = "Europe - EU", Unit = "Kilogram - Kg" });
-            }
+            state.Barcodes.Add(new BarcodeItem { Number = "012345678905", Type = "Item", Label = "Code128" });
+            state.Cards.Add(BuildCard("4111111111111111", "Visa", 12, DateTime.Now.Year + 2));
+            state.Cards.Add(BuildCard("6011000990139424", "Loyalty", 6, DateTime.Now.Year + 2));
+            state.Cards.Add(BuildCard("6011111111111117", "Loyalty", 9, DateTime.Now.Year + 1));
+            state.Cards.Add(BuildCard("6006491234567890", "Gift", 1, DateTime.Now.Year + 4));
+            state.Scales.Add(new ScaleItem { Name = "US scale", System = "English - US", Unit = "Pound - Lb" });
+            state.Scales.Add(new ScaleItem { Name = "EU scale", System = "Europe - EU", Unit = "Kilogram - Kg" });
         }
         ImportDesktopXml(state);
         return state;
@@ -429,7 +420,7 @@ public sealed partial class SimulatorEngine
 
     private void Save()
     {
-        File.WriteAllText(_storePath, JsonConvert.SerializeObject(State, _json));
+        // No-op: simulator state is in-memory only (no store.json persistence).
     }
 
     public static CardItem BuildCard(string number, string type, int month, int year)
