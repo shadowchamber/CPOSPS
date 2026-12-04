@@ -68,8 +68,26 @@ namespace IIGCore.HardwareStation.PosTerminalWeb.Handlers
                     _token = null;
                     return NullResponse.Instance;
 
-                case OpenPaymentTerminalDeviceRequest _:
-                case BeginTransactionPaymentTerminalDeviceRequest _:
+                // HWS PaymentDeviceAdapter.LockDevice only AcquireLock's the peripheral — it does
+                // NOT forward LockPaymentTerminalDeviceRequest to this handler. Open + BeginTransaction
+                // are what actually reach the device after HWS lock; they must arm SimulatorEngine.
+                case OpenPaymentTerminalDeviceRequest openReq:
+                    _deviceName = PtwDeviceName.From(openReq, _deviceName) ?? PosTerminalWebConstants.PaymentTerminal;
+                    if (!string.IsNullOrWhiteSpace(openReq.Token))
+                    {
+                        _token = openReq.Token;
+                    }
+                    EnsureSimulatorLocked(client);
+                    return NullResponse.Instance;
+
+                case BeginTransactionPaymentTerminalDeviceRequest beginReq:
+                    if (!string.IsNullOrWhiteSpace(beginReq.Token))
+                    {
+                        _token = beginReq.Token;
+                    }
+                    EnsureSimulatorLocked(client);
+                    return NullResponse.Instance;
+
                 case EndTransactionPaymentTerminalDeviceRequest _:
                 case CancelOperationPaymentTerminalDeviceRequest _:
                     return NullResponse.Instance;
@@ -124,6 +142,14 @@ namespace IIGCore.HardwareStation.PosTerminalWeb.Handlers
                 default:
                     throw new NotSupportedException($"Request '{request.GetType().FullName}' is not supported by {HandlerName}.");
             }
+        }
+
+        private void EnsureSimulatorLocked(PosTerminalWebStationClient client)
+        {
+            // Idempotent: SimulatorEngine Lock always sets PaymentLocked=true.
+            client.PostAsync(
+                "PaymentTerminal/Lock",
+                PtwDeviceName.BodyWithDevice(_deviceName)).GetAwaiter().GetResult();
         }
 
         private TResponse Payment<TResponse>(
