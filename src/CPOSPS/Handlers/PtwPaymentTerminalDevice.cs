@@ -14,8 +14,13 @@ namespace IIGCore.HardwareStation.PosTerminalWeb.Handlers
     /// <summary>
     /// Payment terminal → PosTerminal.Web PaymentTerminal/* routes.
     /// HandlerName matches the hardware-profile payment device name (payment convention).
+    /// Must be <see cref="INamedRequestHandler"/> (sync): HWS PaymentDeviceWrapper /
+    /// PeripheralLockManager casts Lock resolution to INamedRequestHandler and fails on
+    /// RequestHandlerAdapter when only INamedRequestHandlerAsync is implemented.
     /// </summary>
-    public sealed class PtwPaymentTerminalDevice : INamedRequestHandlerAsync
+#pragma warning disable CS0618 // INamedRequestHandler is obsolete but required by HWS Lock
+    public sealed class PtwPaymentTerminalDevice : INamedRequestHandler
+#pragma warning restore CS0618
     {
         private string _deviceName = PosTerminalWebConstants.PaymentTerminal;
         private string _token;
@@ -41,7 +46,7 @@ namespace IIGCore.HardwareStation.PosTerminalWeb.Handlers
             typeof(RefundPaymentTerminalDeviceRequest),
         };
 
-        public async Task<Response> Execute(Request request)
+        public Response Execute(Request request)
         {
             ThrowIf.Null(request, nameof(request));
             var client = PosTerminalWebStationClient.Shared;
@@ -50,16 +55,16 @@ namespace IIGCore.HardwareStation.PosTerminalWeb.Handlers
             {
                 case LockPaymentTerminalDeviceRequest lockReq:
                     _deviceName = PtwDeviceName.From(lockReq, _deviceName) ?? PosTerminalWebConstants.PaymentTerminal;
-                    _token = await client.PostForTokenAsync(
+                    _token = client.PostForTokenAsync(
                         "PaymentTerminal/Lock",
-                        PtwDeviceName.BodyWithDevice(_deviceName)).ConfigureAwait(false);
+                        PtwDeviceName.BodyWithDevice(_deviceName)).GetAwaiter().GetResult();
                     return new LockPaymentTerminalDeviceResponse(_token);
 
                 case ReleasePaymentTerminalDeviceRequest _:
                 case ClosePaymentTerminalDeviceRequest _:
-                    await client.PostAsync(
+                    client.PostAsync(
                         "PaymentTerminal/Unlock",
-                        new { deviceName = _deviceName, token = _token }).ConfigureAwait(false);
+                        new { deviceName = _deviceName, token = _token }).GetAwaiter().GetResult();
                     _token = null;
                     return NullResponse.Instance;
 
@@ -70,7 +75,7 @@ namespace IIGCore.HardwareStation.PosTerminalWeb.Handlers
                     return NullResponse.Instance;
 
                 case UpdateLineItemsPaymentTerminalDeviceRequest update:
-                    await client.PostAsync(
+                    client.PostAsync(
                         "PaymentTerminal/UpdateLineItems",
                         new
                         {
@@ -81,47 +86,47 @@ namespace IIGCore.HardwareStation.PosTerminalWeb.Handlers
                             discountAmount = update.DiscountAmount,
                             subTotalAmount = update.SubTotalAmount,
                             lines = update.Items,
-                        }).ConfigureAwait(false);
+                        }).GetAwaiter().GetResult();
                     return NullResponse.Instance;
 
                 case AuthorizePaymentTerminalDeviceRequest authorize:
-                    return await PaymentAsync<AuthorizePaymentTerminalDeviceResponse>(
+                    return Payment<AuthorizePaymentTerminalDeviceResponse>(
                         client,
                         "PaymentTerminal/AuthorizePayment",
                         authorize.Token,
                         authorize.Amount,
-                        authorize.Currency).ConfigureAwait(false);
+                        authorize.Currency);
 
                 case CapturePaymentTerminalDeviceRequest capture:
-                    return await PaymentAsync<CapturePaymentTerminalDeviceResponse>(
+                    return Payment<CapturePaymentTerminalDeviceResponse>(
                         client,
                         "PaymentTerminal/CapturePayment",
                         capture.Token,
                         capture.Amount,
-                        capture.Currency).ConfigureAwait(false);
+                        capture.Currency);
 
                 case RefundPaymentTerminalDeviceRequest refund:
-                    return await PaymentAsync<RefundPaymentTerminalDeviceResponse>(
+                    return Payment<RefundPaymentTerminalDeviceResponse>(
                         client,
                         "PaymentTerminal/RefundPayment",
                         refund.Token,
                         refund.Amount,
-                        refund.Currency).ConfigureAwait(false);
+                        refund.Currency);
 
                 case VoidPaymentTerminalDeviceRequest voidReq:
-                    return await PaymentAsync<VoidPaymentTerminalDeviceResponse>(
+                    return Payment<VoidPaymentTerminalDeviceResponse>(
                         client,
                         "PaymentTerminal/VoidPayment",
                         voidReq.Token,
                         voidReq.Amount,
-                        voidReq.Currency).ConfigureAwait(false);
+                        voidReq.Currency);
 
                 default:
                     throw new NotSupportedException($"Request '{request.GetType().FullName}' is not supported by {HandlerName}.");
             }
         }
 
-        private async Task<TResponse> PaymentAsync<TResponse>(
+        private TResponse Payment<TResponse>(
             PosTerminalWebStationClient client,
             string route,
             string token,
@@ -129,7 +134,7 @@ namespace IIGCore.HardwareStation.PosTerminalWeb.Handlers
             string currency)
             where TResponse : Response
         {
-            var json = await client.PostAsync<JToken>(
+            var json = client.PostAsync<JToken>(
                 route,
                 new
                 {
@@ -137,7 +142,7 @@ namespace IIGCore.HardwareStation.PosTerminalWeb.Handlers
                     token = token ?? _token,
                     amount,
                     currency,
-                }).ConfigureAwait(false);
+                }).GetAwaiter().GetResult();
 
             var approved = json?["isApproved"]?.Value<bool?>()
                 ?? json?["IsApproved"]?.Value<bool?>()
