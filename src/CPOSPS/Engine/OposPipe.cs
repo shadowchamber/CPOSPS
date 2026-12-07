@@ -66,6 +66,23 @@ public sealed class OposPipe : IOposBus
                 File.WriteAllLines(path, lines);
                 return;
             }
+            catch (UnauthorizedAccessException)
+            {
+                // Existing OPOS files are often owned by the interactive user. The Hardware
+                // Station app-pool identity can delete them (directory full control) and
+                // recreate them, but cannot overwrite them. A failed side-file write must
+                // not fail the payment; the in-memory state above is already updated.
+                try
+                {
+                    if (File.Exists(path))
+                        File.Delete(path);
+                    File.WriteAllLines(path, lines);
+                }
+                catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
+                {
+                }
+                return;
+            }
             catch (IOException)
             {
                 Thread.Sleep(20);
