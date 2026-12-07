@@ -69,8 +69,9 @@ namespace IIGCore.HardwareStation.PosTerminalWeb.Handlers
                     return NullResponse.Instance;
 
                 // HWS PaymentDeviceAdapter.LockDevice only AcquireLock's the peripheral — it does
-                // NOT forward LockPaymentTerminalDeviceRequest to this handler. Open + BeginTransaction
-                // are what actually reach the device after HWS lock; they must arm SimulatorEngine.
+                // NOT forward LockPaymentTerminalDeviceRequest to this handler. Pay sends
+                // UpdateLineItems and Authorize without Open/BeginTransaction, so those requests
+                // must arm SimulatorEngine themselves. Lock is idempotent.
                 case OpenPaymentTerminalDeviceRequest openReq:
                     _deviceName = PtwDeviceName.From(openReq, _deviceName) ?? PosTerminalWebConstants.PaymentTerminal;
                     if (!string.IsNullOrWhiteSpace(openReq.Token))
@@ -93,6 +94,7 @@ namespace IIGCore.HardwareStation.PosTerminalWeb.Handlers
                     return NullResponse.Instance;
 
                 case UpdateLineItemsPaymentTerminalDeviceRequest update:
+                    EnsureSimulatorLocked(client);
                     client.PostAsync(
                         "PaymentTerminal/UpdateLineItems",
                         new
@@ -160,6 +162,7 @@ namespace IIGCore.HardwareStation.PosTerminalWeb.Handlers
             string currency)
             where TResponse : Response
         {
+            EnsureSimulatorLocked(client);
             var json = client.PostAsync<JToken>(
                 route,
                 new
