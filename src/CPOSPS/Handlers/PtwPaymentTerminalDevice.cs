@@ -24,6 +24,7 @@ namespace IIGCore.HardwareStation.PosTerminalWeb.Handlers
     {
         private string _deviceName = PosTerminalWebConstants.PaymentTerminal;
         private string _token;
+        private string _connectorName;
 
         /// <summary>
         /// Payment devices resolve by device name, not PeripheralType.
@@ -86,6 +87,10 @@ namespace IIGCore.HardwareStation.PosTerminalWeb.Handlers
                     {
                         _token = beginReq.Token;
                     }
+                    if (!string.IsNullOrWhiteSpace(beginReq.PaymentConnectorName))
+                    {
+                        _connectorName = beginReq.PaymentConnectorName;
+                    }
                     EnsureSimulatorLocked(client);
                     return NullResponse.Instance;
 
@@ -110,6 +115,10 @@ namespace IIGCore.HardwareStation.PosTerminalWeb.Handlers
                     return NullResponse.Instance;
 
                 case AuthorizePaymentTerminalDeviceRequest authorize:
+                    if (!string.IsNullOrWhiteSpace(authorize.PaymentConnectorName))
+                    {
+                        _connectorName = authorize.PaymentConnectorName;
+                    }
                     return Payment<AuthorizePaymentTerminalDeviceResponse>(
                         client,
                         "PaymentTerminal/AuthorizePayment",
@@ -183,11 +192,26 @@ namespace IIGCore.HardwareStation.PosTerminalWeb.Handlers
                 AvailableBalanceAmount = amount ?? 0m,
                 CardNumberMasked = json?["cardNumberMasked"]?.ToString() ?? json?["CardNumberMasked"]?.ToString(),
                 SignatureData = json?["signatureData"]?.ToString() ?? json?["SignatureData"]?.ToString(),
-                PaymentSdkData = json?["paymentSdkData"]?.ToString() ?? json?["PaymentSdkData"]?.ToString() ?? route,
+                // POS stores this on the tender line and sends it back as Capture PaymentPropertiesXml.
+                // CardPaymentManager rejects anything that is not a payment-property array.
+                PaymentSdkData = PaymentPropertiesXml(_connectorName),
                 CardType = CardType.InternationalCreditCard,
             };
 
             return (TResponse)Activator.CreateInstance(typeof(TResponse), paymentInfo);
+        }
+
+        private static string PaymentPropertiesXml(string connectorName)
+        {
+            var name = string.IsNullOrWhiteSpace(connectorName) ? "TestConnector" : connectorName;
+            var properties = new[]
+            {
+                new Microsoft.Dynamics.Retail.PaymentSDK.Portable.PaymentProperty(
+                    Microsoft.Dynamics.Retail.PaymentSDK.Portable.Constants.GenericNamespace.Connector,
+                    Microsoft.Dynamics.Retail.PaymentSDK.Portable.Constants.ConnectorProperties.ConnectorName,
+                    name),
+            };
+            return Microsoft.Dynamics.Retail.PaymentSDK.Portable.PaymentProperty.ConvertPropertyArrayToXML(properties);
         }
     }
 }
